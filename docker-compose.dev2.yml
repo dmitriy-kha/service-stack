@@ -17,10 +17,10 @@ services:
       - "10012:8888"
     volumes:
       - ./src/app:/working/app
-    command: >
-      sh -c "python main.py &
-      jupyter lab --ip=0.0.0.0 --port=8888 --no-browser
-      --allow-root --ServerApp.password='' --ServerApp.token=''"
+    # command: >
+    #   sh -c "python main.py &
+    #   jupyter lab --ip=0.0.0.0 --port=8888 --no-browser
+    #   --allow-root --ServerApp.password='' --ServerApp.token=''"
     # depends_on:
     #   - postgres
 
@@ -38,7 +38,7 @@ services:
       POSTGRES_PASSWORD: class
       POSTGRES_DB: test
     volumes:
-      # если нужно сохранить состояние (в корне создать pg-data)
+      # если нужно сохранить состояние
       # - ./data-pg:/var/lib/postgresql/data
       # - ./src/backend/app/init.sql:/docker-entrypoint-initdb.d/init.sql
       #
@@ -61,29 +61,35 @@ services:
   #   depends_on:
   #     - postgres
 
-  mongo1:
+  mongo:
     image: mongo
-    container_name: mongo1
+    container_name: mongo
     restart: always
-    command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
-    depends_on:
-      - mongo2
-      - mongo3
-    # environment:
-    #   MONGO_INITDB_ROOT_USERNAME: root
-    #   MONGO_INITDB_ROOT_PASSWORD: example
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: example
 
-  mongo2:
-    image: mongo
-    container_name: mongo2
-    restart: always
-    command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
+  # ReplSet
+  # mongo1:
+  #   image: mongo
+  #   container_name: mongo1
+  #   restart: always
+  #   command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
+  #   depends_on:
+  #     - mongo2
+  #     - mongo3
 
-  mongo3:
-    image: mongo
-    container_name: mongo3
-    restart: always
-    command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
+  # mongo2:
+  #   image: mongo
+  #   container_name: mongo2
+  #   restart: always
+  #   command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
+
+  # mongo3:
+  #   image: mongo
+  #   container_name: mongo3
+  #   restart: always
+  #   command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
 
   mongo-express:
     image: mongo-express

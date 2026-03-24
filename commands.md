@@ -9,7 +9,7 @@
 
 ### docker compose
 ```sh
-docker compose -f docker-compose.dev2.yml up --build
+docker compose -f docker-compose.dev2.yml up --build -d
 docker compose -f docker-compose.dev2.yml stop
 docker compose -f docker-compose.dev2.yml rm -v
 docker compose -f docker-compose.dev2.yml down -v

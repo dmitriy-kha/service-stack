@@ -11,3 +11,8 @@ jupyter
 pymongo
 
 prometheus_client
+
+fastapi[standard]
+pydantic
+PyJWT
+argon2-cffi
