@@ -1,12 +1,8 @@
 .env
 test*
 
+data/
+
 *Trash*
-
-data-pg/
-data-pgadmin/
-data-redis/
-data-mongo/
-
 *__pycache__/
 *.ipynb_checkpoints/

@@ -1,14 +1,28 @@
+# (10010 app) 10011 - backend, 10012 - jupyter
+# (10020 DB access) 10021 - adminer, 10022 - mongo-exspress
+#
+
 services:
   backend:
-    build: ./src/backend
+    image: backend
+    build:
+      context: .
+      dockerfile: docker/back.Dockerfile
     container_name: backend
     networks:
       - default
+      - postgres-network
     ports:
-      - "8082:8080"
+      - "10011:8080"
+      - "10012:8888"
     volumes:
-      - ./src/backend/app:/working/app
-    command: sleep infinity # python main.py
+      - ./src/app:/working/app
+    # command: >
+    #   sh -c "python main.py &
+    #   jupyter lab --ip=0.0.0.0 --port=8888 --no-browser
+    #   --allow-root --ServerApp.password='' --ServerApp.token=''"
+    # depends_on:
+    #   - postgres
 
   postgres:
     image: postgres:17
@@ -16,7 +30,7 @@ services:
     container_name: postgres
     shm_size: 128mb
     ports:
-      - 5432:5432
+      - 10031:5432
     networks:
       - postgres-network
     environment:
@@ -24,14 +38,82 @@ services:
       POSTGRES_PASSWORD: class
       POSTGRES_DB: test
     volumes:
-      - ./src/backend/app/Chinook_PostgreSql_AutoIncrementPKs.sql:/docker-entrypoint-initdb.d/Chinook_PostgreSql_AutoIncrementPKs.sql
+      # если нужно сохранить состояние
+      # - .data/data-pg:/var/lib/postgresql/data
+      # - ./src/backend/app/init.sql:/docker-entrypoint-initdb.d/init.sql
+      #
+      # - ./src/backend/app/Chinook_PostgreSql.sql:/docker-entrypoint-initdb.d/Chinook_PostgreSql.sql
+      - ./src/app/Chinook_PostgreSql_AutoIncrementPKs.sql:/docker-entrypoint-initdb.d/Chinook_PostgreSql_AutoIncrementPKs.sql
+      # - ./src/backend/app/Chinook_PostgreSql_SerialPKs.sql:/docker-entrypoint-initdb.d/Chinook_PostgreSql_SerialPKs.sql
+
+  # pgadmin:
+  #   image: dpage/pgadmin4:latest
+  #   container_name: pgadmin
+  #   environment:
+  #     PGADMIN_DEFAULT_EMAIL: ${PGADMIN_DEFAULT_EMAIL}
+  #     PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD}
+  #   ports:
+  #     - 15433:80
+  #   networks:
+  #     - postgres-network
+  #   volumes:
+  #     - .data/pgadmin-data:/var/lib/pgadmin/
+  #   depends_on:
+  #     - postgres
+
+  mongo:
+    image: mongo
+    container_name: mongo
+    restart: always
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: example
+
+  # ReplSet
+  # mongo1:
+  #   image: mongo
+  #   container_name: mongo1
+  #   restart: always
+  #   command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
+  #   depends_on:
+  #     - mongo2
+  #     - mongo3
+
+  # mongo2:
+  #   image: mongo
+  #   container_name: mongo2
+  #   restart: always
+  #   command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
+
+  # mongo3:
+  #   image: mongo
+  #   container_name: mongo3
+  #   restart: always
+  #   command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
+
+  mongo-express:
+    image: mongo-express
+    restart: always
+    ports:
+      - 10022:8081
+    environment:
+      ME_CONFIG_MONGODB_URL: mongodb://root:example@mongo:27017/
+      ME_CONFIG_BASICAUTH_ENABLED: true
+      ME_CONFIG_BASICAUTH_USERNAME: mongoexpressuser
+      ME_CONFIG_BASICAUTH_PASSWORD: mongoexpresspass
+
+  # Redis
+  # -v /docker/host/dir:/data
+  redis:
+    image: redis
+    restart: unless-stopped
 
   adminer:
     image: adminer
     container_name: adminer
     restart: always
     ports:
-      - 15434:8080
+      - 10021:8080
     networks:
       - postgres-network
     depends_on:
@@ -41,3 +123,51 @@ networks:
   default:
   postgres-network:
     driver: bridge
+
+# docker compose -f <file> config
+# docker inspect
+
+# dev1.yml
+# services:
+#   backend:
+#     build: ./src/backend
+#     container_name: backend
+#     networks:
+#       - default
+#     ports:
+#       - "8082:8080"
+#     volumes:
+#       - ./src/backend/app:/working/app
+#     command: sleep infinity # python main.py
+
+#   postgres:
+#     image: postgres:17
+#     restart: always
+#     container_name: postgres
+#     shm_size: 128mb
+#     ports:
+#       - 5432:5432
+#     networks:
+#       - postgres-network
+#     environment:
+#       POSTGRES_USER: user
+#       POSTGRES_PASSWORD: class
+#       POSTGRES_DB: test
+#     volumes:
+#       - ./src/backend/app/Chinook_PostgreSql_AutoIncrementPKs.sql:/docker-entrypoint-initdb.d/Chinook_PostgreSql_AutoIncrementPKs.sql
+
+#   adminer:
+#     image: adminer
+#     container_name: adminer
+#     restart: always
+#     ports:
+#       - 15434:8080
+#     networks:
+#       - postgres-network
+#     depends_on:
+#       - postgres
+
+# networks:
+#   default:
+#   postgres-network:
+#     driver: bridge
