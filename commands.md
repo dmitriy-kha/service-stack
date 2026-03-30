@@ -9,21 +9,46 @@
 
 ### docker compose
 ```sh
-docker compose -f docker-compose.dev2.yml up --build -d
-docker compose -f docker-compose.dev2.yml stop
-docker compose -f docker-compose.dev2.yml rm -v
-docker compose -f docker-compose.dev2.yml down -v
+docker compose -f docker-compose.dev.yml up --build -d
+docker compose -f docker-compose.dev.yml stop
+docker compose -f docker-compose.dev.yml rm -v
+docker compose -f docker-compose.dev.yml down -v
+
+# uv
+docker build -t myimage -f docker/back-uv.Dockerfile .
+docker run --rm --name myimage -d -p 8000:8000 myimage
+docker run --rm --name myimage -d -p 8000:8000 -it myimage bash
 ```
 
-
-### containter access & logs
+#### containter access, logs
 ```sh
 docker exec -it some-mongo {bash, sh}
 docker logs some-mongo 
 ```
 
+### uv
+```sh
+uv init
+uv add
+uv remove
+# обновить пакет
+uv lock --upgrade-package requests
 
-### git commands
+
+uv python install 3.12
+uv python list
+uv python pin
+uv run --python 3.12 main.py
+
+
+# только пакеты указанные в файле
+pip sync requirements.txt
+
+
+
+```
+
+### git
 ```sh
 git checkout -b brance-name
 git remote -v
@@ -38,7 +63,6 @@ git push repo --delete branch # удаление ветки в удаленно�
 
 git rm -r --cached src/app/.ipynb_checkpoints/
 git restore --staged .
-
 ```
 
 ### mongosh
@@ -52,8 +76,7 @@ docker exec -it container-name mongosh -u root -p example
 help
 show databases
 
-
-
+# Set
 rs.initiate({
   _id: "rs0",
   members: [
@@ -62,12 +85,11 @@ rs.initiate({
     { _id: 2, host: "mongo3:27017" }
   ]
 })
-
 ```
+
 ### alembic
 ```sh
 alembic init alembic
-
 
 alembic revision --autogenerate -m "initial"
 alembic upgrade head

@@ -7,16 +7,16 @@ services:
     image: backend
     build:
       context: .
-      dockerfile: docker/back.Dockerfile
+      dockerfile: docker/back-uv.Dockerfile
     container_name: backend
     networks:
       - default
       - postgres-network
     ports:
-      - "10011:8080"
+      - "10011:8000"
       - "10012:8888"
     volumes:
-      - ./src/app:/working/app
+      - ./src/app:/app
     # command: >
     #   sh -c "python main.py &
     #   jupyter lab --ip=0.0.0.0 --port=8888 --no-browser
