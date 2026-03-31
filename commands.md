@@ -40,12 +40,8 @@ uv python list
 uv python pin
 uv run --python 3.12 main.py
 
-
 # только пакеты указанные в файле
 pip sync requirements.txt
-
-
-
 ```
 
 ### git

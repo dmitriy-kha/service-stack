@@ -10,6 +10,8 @@ dependencies = [
     "jupyter>=1.1.1",
     "pandas>=3.0.1",
     "prometheus-client>=0.24.1",
+    "pwdlib[argon2]>=0.3.0",
+    "pyjwt>=2.12.1",
     "pymongo>=4.16.0",
     "requests==2.31.0",
 ]

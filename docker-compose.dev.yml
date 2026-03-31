@@ -5,6 +5,7 @@
 services:
   backend:
     image: backend
+    restart: always
     build:
       context: .
       dockerfile: docker/back-uv.Dockerfile
