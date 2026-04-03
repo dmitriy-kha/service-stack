@@ -1,281 +1,254 @@
-import hashlib
-import uuid
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
+from typing import Annotated
 
 import jwt
-from argon2 import PasswordHasher
-from fastapi import Depends, FastAPI, HTTPException
-from pydantic import BaseModel, EmailStr
+from fastapi import Depends, FastAPI, HTTPException, Security, status
+from fastapi.security import (
+    OAuth2PasswordBearer,
+    OAuth2PasswordRequestForm,
+    SecurityScopes,
+)
+from jwt.exceptions import InvalidTokenError
+from pwdlib import PasswordHash
+from pydantic import BaseModel, ValidationError
 
-ph = PasswordHasher()
+# Cross-Site Scripting (XSS)
+
+# LocalStorage
+# SessionStorage
+# Cookies
+
+# from pwdlib import PasswordHash
+# passe = PasswordHash.recommended()
+# print(passe.hash("qwerty"))
+
+SECRET_KEY = "f387f950561991793181fa4b16d39a27544b39e6984e5d72fbb62d85b15eacc1"
+ALGORITHM = "HS256"
+ACCESS_TOKEN_EXPIRE_MINUTES = 30
+
+fake_users_db = {
+    "dmitriy": {
+        "username": "dmitriy",
+        "full_name": "Dmitry Kha",
+        "email": "dmitriy@example.com",
+        "hashed_password": "$argon2id$v=19$m=65536,t=3,p=4$GmtNBNOAUiXJAyzWjI6Ljg$2x8ec/smPm+nDtzlM8E2PHeik2yUxNGTfm2FwA/yIjw",
+        "disabled": False,
+    },
+    "refilstx": {
+        "username": "refilstx",
+        "full_name": "Refilstx",
+        "email": "refilstx@example.com",
+        "hashed_password": "$argon2id$v=19$m=65536,t=3,p=4$g2/AV1zwopqUntPKJavBFw$BwpRGDCyUHLvHICnwijyX8ROGoiUPwNKZ7915MeYfCE",
+        "disabled": True,
+    },
+}
+
+
+class Token(BaseModel):
+    access_token: str
+    token_type: str
+
+
+class TokenData(BaseModel):
+    username: str
+    scopes: list[str] = []
+
+
+class User(BaseModel):
+    username: str
+    email: str | None = None
+    full_name: str | None = None
+    disabled: bool | None = None
+
+
+class UserInDB(User):
+    hashed_password: str
+
+
+password_hash = PasswordHash.recommended()
+
+DUMMY_HASH = password_hash.hash("dummypassword")
+
+oauth2_scheme = OAuth2PasswordBearer(
+    tokenUrl="token", scopes={"me": "Current user info", "items": "Read items"}
+)
 
 app = FastAPI()
 
-JWT_ACCESS_SECRET = "access-secret"
-JWT_REFRESH_SECRET = "refresh-secret"
 
-ACCESS_EXPIRE_MIN = 15
-REFRESH_EXPIRE_DAYS = 7
-
-USERS = {}
-TASKS = {}
-REFRESH_TOKENS = {}
-
-ROLE_LEVEL = {"user": 1, "manager": 2, "admin": 3}
+def verify_password(plain_password, hashed_password):
+    return password_hash.verify(plain_password, hashed_password)
 
 
-class RegisterModel(BaseModel):
-    email: EmailStr
-    password: str
+def get_password_hash(password):
+    return password_hash.hash(password)
 
 
-class LoginModel(BaseModel):
-    email: EmailStr
-    password: str
+################################################################
 
 
-class TaskCreate(BaseModel):
-    title: str
-    description: str
+def get_user(db, username: str):
+    if username in db:
+        user_dict = db[username]
+        return UserInDB(**user_dict)
 
 
-def hash_token(token: str):
-    return hashlib.sha256(token.encode()).hexdigest()
-
-
-def create_access(user):
-    payload = {
-        "sub": user["id"],
-        "email": user["email"],
-        "role": user["role"],
-        "iat": datetime.utcnow(),
-        "exp": datetime.utcnow() + timedelta(minutes=ACCESS_EXPIRE_MIN),
-        "jti": str(uuid.uuid4()),
-    }
-    return jwt.encode(payload, JWT_ACCESS_SECRET, algorithm="HS256")
-
-
-def create_refresh(user):
-    payload = {
-        "sub": user["id"],
-        "exp": datetime.utcnow() + timedelta(days=REFRESH_EXPIRE_DAYS),
-        "jti": str(uuid.uuid4()),
-    }
-    token = jwt.encode(payload, JWT_REFRESH_SECRET, algorithm="HS256")
-
-    h = hash_token(token)
-    REFRESH_TOKENS.setdefault(user["id"], set()).add(h)
-
-    return token
-
-
-def get_current_user(request):
-    auth = request.headers.get("Authorization")
-    if not auth:
-        raise HTTPException(401)
-
-    token = auth.split(" ")[1]
-
-    try:
-        payload = jwt.decode(token, JWT_ACCESS_SECRET, algorithms=["HS256"])
-    except jwt.ExpiredSignatureError:
-        raise HTTPException(401, detail={"code": "TOKEN_EXPIRED"})
-    except:
-        raise HTTPException(401)
-
-    user = USERS.get(payload["sub"])
-    if not user or not user["active"]:
-        raise HTTPException(401)
-
-    return user
-
-
-def require_role(min_role: str):
-    def wrapper(user=Depends(get_current_user)):
-        if ROLE_LEVEL[user["role"]] < ROLE_LEVEL[min_role]:
-            raise HTTPException(403)
-        return user
-
-    return wrapper
-
-
-def owner_or_admin(task, user):
-    if task["owner_id"] != user["id"] and user["role"] != "admin":
-        raise HTTPException(404)
-
-
-@app.post("/auth/register")
-def register(data: RegisterModel):
-    user_id = str(uuid.uuid4())
-
-    USERS[user_id] = {
-        "id": user_id,
-        "email": data.email,
-        "password": ph.hash(data.password),
-        "role": "admin",
-        "active": True,
-    }
-
-    return {"id": user_id}
-
-
-@app.post("/auth/login")
-def login(data: LoginModel, response):
-    user = next((u for u in USERS.values() if u["email"] == data.email), None)
-    try:
-        if not user or not ph.verify(user["password"], data.password):
-            raise HTTPException(401)
-    except Exception:
-        raise HTTPException(401)
-
-    access = create_access(user)
-    refresh = create_refresh(user)
-
-    response.set_cookie("refreshToken", refresh, httponly=True, path="/auth/refresh")
-
-    return {"accessToken": access}
-
-
-@app.post("/auth/refresh")
-def refresh(request, response):
-    token = request.cookies.get("refreshToken")
-    if not token:
-        raise HTTPException(401)
-
-    try:
-        payload = jwt.decode(token, JWT_REFRESH_SECRET, algorithms=["HS256"])
-    except:
-        raise HTTPException(401)
-
-    user_id = payload["sub"]
-    user = USERS.get(user_id)
-
+def authenticate_user(fake_db, username: str, password: str):
+    user = get_user(fake_db, username)
     if not user:
-        raise HTTPException(401)
-
-    h = hash_token(token)
-
-    if h not in REFRESH_TOKENS.get(user_id, set()):
-        REFRESH_TOKENS[user_id] = set()
-        raise HTTPException(401)
-
-    REFRESH_TOKENS[user_id].remove(h)
-
-    new_refresh = create_refresh(user)
-    new_access = create_access(user)
-
-    response.set_cookie(
-        "refreshToken", new_refresh, httponly=True, path="/auth/refresh"
-    )
-
-    return {"accessToken": new_access}
-
-
-@app.post("/auth/logout")
-def logout(request):
-    token = request.cookies.get("refreshToken")
-    if not token:
-        return
-
-    payload = jwt.decode(token, JWT_REFRESH_SECRET, algorithms=["HS256"])
-    user_id = payload["sub"]
-
-    h = hash_token(token)
-    REFRESH_TOKENS.get(user_id, set()).discard(h)
-
-    return {"ok": True}
-
-
-@app.get("/auth/me")
-def me(user=Depends(get_current_user)):
+        verify_password(password, DUMMY_HASH)
+        return False
+    if not verify_password(password, user.hashed_password):
+        return False
     return user
 
 
-@app.get("/api/tasks")
-def get_tasks(user=Depends(get_current_user)):
-    if user["role"] == "user":
-        return [t for t in TASKS.values() if t["owner_id"] == user["id"]]
-    return list(TASKS.values())
+def create_access_token(data: dict, expires_delta: timedelta | None = None):
+    to_encode = data.copy()
+    if expires_delta:
+        expire = datetime.now(timezone.utc) + expires_delta
+    else:
+        expire = datetime.now(timezone.utc) + timedelta(minutes=15)
+    to_encode.update({"exp": expire})
+    encoded_jwt = jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
+    return encoded_jwt
 
 
-@app.post("/api/tasks")
-def create_task(data: TaskCreate, user=Depends(get_current_user)):
-    task_id = str(uuid.uuid4())
-
-    TASKS[task_id] = {
-        "id": task_id,
-        "title": data.title,
-        "description": data.description,
-        "status": "new",
-        "owner_id": user["id"],
-    }
-
-    return TASKS[task_id]
-
-
-@app.patch("/api/tasks/{task_id}")
-def update_task(task_id: str, data: TaskCreate, user=Depends(get_current_user)):
-    task = TASKS.get(task_id)
-    if not task:
-        raise HTTPException(404)
-
-    owner_or_admin(task, user)
-
-    task["title"] = data.title
-    task["description"] = data.description
-
-    return task
-
-
-@app.patch("/api/tasks/{task_id}/status")
-def change_status(
-    task_id: str, status_value: str, user=Depends(require_role("manager"))
+async def get_current_user(
+    security_scopes: SecurityScopes, token: Annotated[str, Depends(oauth2_scheme)]
 ):
-    task = TASKS.get(task_id)
-    if not task:
-        raise HTTPException(404)
-
-    task["status"] = status_value
-    return task
-
-
-@app.delete("/api/tasks/{task_id}")
-def delete_task(task_id: str, user=Depends(get_current_user)):
-    task = TASKS.get(task_id)
-    if not task:
-        raise HTTPException(404)
-
-    if task["owner_id"] != user["id"] and user["role"] != "admin":
-        raise HTTPException(403)
-
-    del TASKS[task_id]
-    return {"deleted": True}
-
-
-@app.get("/api/users")
-def get_users(user=Depends(require_role("manager"))):
-    return list(USERS.values())
-
-
-@app.patch("/api/users/{user_id}/role")
-def change_role(user_id: str, role: str, user=Depends(require_role("admin"))):
-    target = USERS.get(user_id)
-    if not target:
-        raise HTTPException(404)
-
-    target["role"] = role
-    REFRESH_TOKENS[user_id] = set()
-
-    return target
+    if security_scopes.scopes:
+        authenticate_value = f'Bearer scope="{security_scopes.scope_str}"'
+    else:
+        authenticate_value = "Bearer"
+    credentials_exception = HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Could not validate credentials",
+        headers={"WWW-Authenticate": authenticate_value},
+    )
+    try:
+        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+        username = payload.get("sub")
+        if username is None:
+            raise credentials_exception
+        scope: str = payload.get("scope", "")
+        token_scopes = scope.split(" ")
+        token_data = TokenData(username=username, scopes=token_scopes)
+    except InvalidTokenError, ValidationError:
+        raise credentials_exception
+    user = get_user(fake_users_db, username=token_data.username)
+    if user is None:
+        raise credentials_exception
+    for scope in security_scopes.scopes:
+        if scope not in token_data.scopes:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Not enough permissions",
+                headers={"WWW-Authenticate": authenticate_value},
+            )
+    return user
 
 
-@app.patch("/api/users/{user_id}/deactivate")
-def deactivate(user_id: str, user=Depends(require_role("admin"))):
-    target = USERS.get(user_id)
-    if not target:
-        raise HTTPException(404)
+async def get_current_active_user(
+    current_user: Annotated[User, Security(get_current_user, scopes=["me"])],
+):
+    if current_user.disabled:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Incative user"
+        )
+    return current_user
 
-    target["active"] = False
-    REFRESH_TOKENS[user_id] = set()
 
-    return {"ok": True}
+@app.post("/token")
+async def login(form_data: Annotated[OAuth2PasswordRequestForm, Depends()]) -> Token:
+    user = authenticate_user(fake_users_db, form_data.username, form_data.password)
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Incorrect username or password",
+        )
+    access_token_expires = timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
+    access_token = create_access_token(
+        data={"sub": user.username, "scope": " ".join(form_data.scopes)},
+        expires_delta=access_token_expires,
+    )
+    return Token(access_token=access_token, token_type="bearer")
+
+
+# Зависимость Secure можно объявить и через декоратор
+# @app.get(
+#     "/users/me/",
+#     dependencies=[Security(get_current_active_user, scopes=["me"])],
+# )
+@app.get("/users/me")
+async def read_users_me(
+    current_user: Annotated[User, Depends(get_current_active_user)],
+):
+    return current_user
+
+
+@app.get("/users/me/items/")
+async def read_own_items(  # Security(подкласс Annotated) ~ Depends + scopes
+    current_user: Annotated[User, Security(get_current_active_user, scopes=["items"])],
+):
+    return [{"item_id": "Foo", "owner": current_user.username}]
+
+
+@app.get("/status/")
+async def read_system_status(current_user: Annotated[User, Depends(get_current_user)]):
+    return {"status": "ok"}
+
+
+################################################################
+
+
+################################################################
+
+
+@app.get("/items")
+async def read_items(token: Annotated[str, Depends(oauth2_scheme)]):
+    return {"token": token}
+
+
+# @app.post("/auth/register/")
+
+
+# @app.post("/auth/login/")
+
+
+# @app.post("/auth/refresh/")
+
+
+# @app.post("/auth/logout/")
+
+
+# @app.get(
+#     "/api/v1/login",
+#     response_model=LoginResponseModel,
+#     status_code=status.HTTP_200_OK,
+# )
+# def login():
+#     return LoginResponseModel(
+#         access_token="access_token",
+#         refresh_token="refresh_token",
+#     )
+
+
+# class Item(BaseModel):
+#     name: str
+#     description: str
+
+
+@app.get("/")
+def root():
+    return {"Hello": "Hi"}
+
+
+# @app.get("/hello")
+# def hello():
+#     return {"HI": "HI"}
+
+
+# class Item(BaseModel):
+#     name: str
+#     description: str | None = None
